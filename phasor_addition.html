@@ -26,7 +26,7 @@ svg .name{font-size:15px;font-weight:600;fill:var(--ink);paint-order:stroke;stro
 input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--c,var(--asu))}
 input[type=number],select{font:inherit;height:36px;border:1px solid #8a8a8a;border-radius:4px;background:#fff;color:var(--ink);padding:0 4px}
 input[type=number]{width:68px;text-align:right}
-input[type=checkbox]{width:18px;height:18px;accent-color:var(--asu)}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--c,var(--asu))}
 button{font:inherit;font-weight:600;height:40px;padding:0 16px;border:1px solid var(--asu);border-radius:4px;background:#fff;color:var(--asu);cursor:pointer}
 #play{background:var(--asu);color:#fff;min-width:88px}
 :focus-visible{outline:3px solid #ffc72c;outline-offset:2px}
@@ -40,7 +40,7 @@ th,td{padding:5px 8px;text-align:right;border-top:1px solid var(--grid)}
 thead th{font-size:13px;font-weight:600;color:var(--mute);border:0}
 th:first-child{text-align:left;white-space:nowrap}
 tr.sum td,tr.sum th{font-weight:700}
-p{margin:8px 0 0}
+p{margin:8px 0 0;min-height:1.4em}
 sub{line-height:0}
 @media(max-width:860px){.eq input{width:54px}}
 @media(max-width:560px){.def{display:none}.eq .key{width:12px;margin-right:3px}td{white-space:nowrap}th,td{padding:5px 3px;font-size:13px}}
@@ -57,7 +57,10 @@ sub{line-height:0}
   <button id="play" type="button">Rotate</button>
   <button id="reset" type="button">Reset</button>
   <label class="grow"><span style="white-space:nowrap">ωt = <span id="wtv" style="display:inline-block;min-width:3em">0°</span></span><input id="wt" type="range" min="0" max="720" step="1" value="0" aria-label="omega t in degrees"></label>
-  <label><input id="showsum" type="checkbox" checked>Sum</label>
+  <div class="row" role="group" aria-label="Signals to show" style="gap:0 14px"><span>Show:</span>
+    <label style="--c:var(--c1)"><input id="show0" type="checkbox" checked><span>V<sub>1</sub></span></label>
+    <label style="--c:var(--c2)"><input id="show1" type="checkbox" checked><span>V<sub>2</sub></span></label>
+    <label style="--c:var(--cs)"><input id="show2" type="checkbox" checked><span>Sum V<sub>s</sub></span></label></div>
   <label><input id="showre" type="checkbox">Real parts</label>
 </div>
 <div class="row" id="ctl" style="gap:12px 32px"></div>
@@ -100,9 +103,9 @@ function sync(){
   for(const id of ['a','p'])$(id+i).addEventListener('blur',()=>setTimeout(sync));
   $('f'+i).addEventListener('change',e=>{sig[i].f=e.target.value;draw()});
 });
-$('showsum').onchange=$('showre').onchange=draw;
+for(const i of ['show0','show1','show2','showre'])$(i).onchange=draw;
 $('wt').oninput=e=>{stop();wt=+e.target.value;draw()};
-$('reset').onclick=()=>{stop();sig=start();wt=0;$('showsum').checked=true;$('showre').checked=false;sync();draw()};
+$('reset').onclick=()=>{stop();sig=start();wt=0;for(const i of [0,1,2])$('show'+i).checked=true;$('showre').checked=false;sync();draw()};
 $('play').onclick=()=>{if(playing)return stop(),draw();playing=true;last=0;$('play').textContent='Pause';requestAnimationFrame(tick)};
 function stop(){playing=false;$('play').textContent='Rotate'}
 function tick(t){if(!playing)return;if(last)wt=(wt+Math.min(100,t-last)*0.06)%720;last=t;draw();requestAnimationFrame(tick)}  // 6 s per cycle
@@ -117,20 +120,20 @@ function arrow(x0,y0,x1,y1,c,w){
 }
 const M=14; let geo={};
 function draw(){
-  const v=phasors(), W=$('plots').clientWidth, wide=W>=600, sum=$('showsum').checked, re=$('showre').checked;
+  const v=phasors(), W=$('plots').clientWidth, wide=W>=600, show=[0,1,2].map(i=>$('show'+i).checked), re=$('showre').checked;
   const HP=wide?Math.min(380,(W-16)*0.42):Math.min(W,340), WT=wide?W-16-HP:W, HT=wide?HP:260;
   // One voltage scale for both plots, fixed while a tip is being dragged
   if(drag<0||!scale){const need=Math.max(sig[0].a+sig[1].a,10);scale=[10,20,40,50,100,150,200,250,300,400].find(k=>k>=need)}
   const step=scale/([150,300].includes(scale)?3:scale===250?5:scale===40||scale===400?4:2);
   const ticks=[];for(let k=step;k<=scale+1e-6;k+=step)ticks.push(k);
-  const c=HP/2, r=(c-M-10)/scale, on=sum?[0,1,2]:[0,1];
+  const c=HP/2, r=(c-M-10)/scale, on=[0,1,2].filter(i=>show[i]);
   geo={c,r,WT};
   // phasor diagram
   let s='';
   for(const k of ticks)s+=`<circle cx="${c}" cy="${c}" r="${k*r}" fill="none" stroke="var(--grid)"/>`;
   s+=line(M,c,HP-M,c,'var(--axis)')+line(c,M,c,HP-M,'var(--axis)')+txt(HP-2,c-6,'Re','end')+txt(c+6,M,'Im','start');
   const R=v.map(q=>{const a=(q.t+wt)*D;return{x:c+q.m*r*Math.cos(a),y:c-q.m*r*Math.sin(a),a}});
-  if(sum){const o='stroke-dasharray="5 4"';s+=line(R[0].x,R[0].y,R[2].x,R[2].y,COL[1],1.5,o)+line(R[1].x,R[1].y,R[2].x,R[2].y,COL[0],1.5,o)}
+  if(on.length===3){const o='stroke-dasharray="5 4"';s+=line(R[0].x,R[0].y,R[2].x,R[2].y,COL[1],1.5,o)+line(R[1].x,R[1].y,R[2].x,R[2].y,COL[0],1.5,o)}
   if(re)for(const i of on)s+=line(R[i].x,R[i].y,R[i].x,c,COL[i],1,'stroke-dasharray="2 3"')+`<circle cx="${R[i].x}" cy="${c}" r="5" fill="${COL[i]}" stroke="#fff" stroke-width="2"/>`;
   for(const i of on)s+=arrow(c,c,R[i].x,R[i].y,COL[i],i===2?3.5:2.5);
   const put=[];
@@ -141,7 +144,7 @@ function draw(){
   }
   $('phasor').setAttribute('width',HP);$('phasor').setAttribute('height',HP);
   $('pg').innerHTML=s;
-  [0,1].forEach(i=>{const h=$('h'+i);h.setAttribute('cx',R[i].x);h.setAttribute('cy',R[i].y)});
+  [0,1].forEach(i=>{const h=$('h'+i);h.setAttribute('cx',R[i].x);h.setAttribute('cy',R[i].y);h.style.display=show[i]?'':'none'});
   // time domain
   const X0=44,X1=WT-26,Y0=HT/2,rt=wide?r:(HT/2-26)/scale,x=d=>X0+(X1-X0)*d/720,y=k=>Y0-k*rt;
   geo.X0=X0;geo.X1=X1;
@@ -156,17 +159,17 @@ function draw(){
   for(const i of on){let p='';for(let d=0;d<=720;d+=4)p+=(d?'L':'M')+x(d).toFixed(1)+' '+y(val(v[i],d)).toFixed(1);
     s+=`<path d="${p}" fill="none" stroke="${COL[i]}" stroke-width="${i===2?3:2}" stroke-linejoin="round"/>`;ends.push({i,y:y(val(v[i],720))+4})}
   ends.sort((a,b)=>a.y-b.y);for(let k=1;k<ends.length;k++)ends[k].y=Math.max(ends[k].y,ends[k-1].y+17);
-  const over=ends[ends.length-1].y-(HT-8);if(over>0)for(const e of ends)e.y-=over;
+  const over=ends.length?ends[ends.length-1].y-(HT-8):0;if(over>0)for(const e of ends)e.y-=over;
   for(const e of ends)s+=label(X1+13,e.y,'v',e.i);
   s+=line(x(wt),y(scale),x(wt),y(-scale),'var(--mute)',1.5);
   for(const i of on)s+=`<circle cx="${x(wt)}" cy="${y(val(v[i],wt))}" r="5" fill="${COL[i]}" stroke="#fff" stroke-width="2"/>`;
   $('time').setAttribute('width',WT);$('time').setAttribute('height',HT);$('time').innerHTML=s;
   // readouts
   $('wt').value=wt;$('wtv').textContent=Math.round(wt)+'°';
-  $('tb').innerHTML=v.map((q,i)=>i===2&&!sum?'':`<tr class="${i===2?'sum':''}" style="--c:${COL[i]}"><th scope="row"><span class="key"></span>${nm('V',i)}${i===2?'<span class="def"> = V<sub>1</sub> + V<sub>2</sub></span>':''}</th><td>${q.m<0.05?'0':`${n1(q.m)} ∠ ${n1(q.t)}°`}</td><td>${n1(q.x)} ${q.y<-0.05?'−':'+'} j${Math.abs(q.y).toFixed(1)}</td><td>${n1(val(q,wt))} V</td></tr>`).join('');
-  const rel=(a,b)=>{if(v[a].m<0.05||v[b].m<0.05)return'';const d=wrap(v[a].t-v[b].t),A=nm('v',a),B=nm('v',b);
+  $('tb').innerHTML=v.map((q,i)=>`<tr class="${i===2?'sum':''}" style="--c:${COL[i]}"><th scope="row"><span class="key"></span>${nm('V',i)}${i===2?'<span class="def"> = V<sub>1</sub> + V<sub>2</sub></span>':''}</th>${show[i]?`<td>${q.m<0.05?'0':`${n1(q.m)} ∠ ${n1(q.t)}°`}</td><td>${n1(q.x)} ${q.y<-0.05?'−':'+'} j${Math.abs(q.y).toFixed(1)}</td><td>${n1(val(q,wt))} V</td>`:'<td>–</td><td>–</td><td>–</td>'}</tr>`).join('');
+  const rel=(a,b)=>{if(!show[a]||!show[b]||v[a].m<0.05||v[b].m<0.05)return'';const d=wrap(v[a].t-v[b].t),A=nm('v',a),B=nm('v',b);
     return Math.abs(d)<0.05?`${A} and ${B} are in phase.`:Math.abs(d)>179.95?`${A} and ${B} are 180° out of phase.`:`${A} ${d>0?'leads':'lags'} ${B} by ${Math.abs(d).toFixed(1)}°.`};
-  $('lead').innerHTML=[rel(0,1),sum?rel(0,2):'',sum?rel(1,2):''].filter(Boolean).join(' ');
+  $('lead').innerHTML=[rel(0,1),rel(0,2),rel(1,2)].filter(Boolean).join(' ');
 }
 // ---- dragging. Handles persist across redraws so touch capture is not lost.
 $('phasor').innerHTML='<g id="pg"></g>'+[1,0].map(i=>`<circle id="h${i}" class="tip" r="20"/>`).join('');
