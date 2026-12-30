@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Series RLC resonance</title>
+<meta name="claude:search" content="Interactive series RLC resonance for a circuits course. Change the frequency, R, L and C and watch the phasor diagram, gain and phase curves, impedances, quality factor and bandwidth update together.">
+<!-- Self-contained: no outside libraries. Starting values are in the "start" line of the script. -->
+<style>
+:root{color-scheme:light;--ink:#191919;--mute:#5c5c5c;--grid:#e6e6e6;--axis:#8a8a8a;--c1:#257de0;--c2:#c8501a;--c3:#b0308f;--band:#eaf2fc;--asu:#003087}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;padding:12px;background:#fff;color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+main{max-width:1060px;margin:auto}
+h1{font-size:20px;margin:0 0 4px;color:var(--asu)}
+h2{font-size:14px;font-weight:600;margin:0;color:var(--mute)}
+#plots{display:flex;gap:16px;flex-wrap:wrap}
+svg{display:block;user-select:none;-webkit-user-select:none}
+svg text{font-size:13px;fill:var(--mute)}
+svg .name{font-size:15px;font-weight:600;fill:var(--ink);paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round}
+#freq{cursor:ew-resize;touch-action:pan-y}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px}
+.bar{margin:8px 0;padding:8px 0;border-block:1px solid var(--grid)}
+.bar label{display:flex;align-items:center;gap:8px;min-height:36px}
+.grow{flex:1 1 220px}
+input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--c,var(--asu))}
+input[type=number],select{font:inherit;height:36px;border:1px solid #8a8a8a;border-radius:4px;background:#fff;color:var(--ink);padding:0 4px}
+input[type=number]{width:76px;text-align:right}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--asu)}
+button{font:inherit;font-weight:600;height:40px;padding:0 16px;border:1px solid var(--asu);border-radius:4px;background:#fff;color:var(--asu);cursor:pointer}
+#play{background:var(--asu);color:#fff;min-width:88px}
+:focus-visible{outline:3px solid #ffc72c;outline-offset:2px}
+.sl{display:grid;grid-template-columns:44px 1fr 76px 28px;align-items:center;gap:0 8px;min-height:38px}
+#fn{flex:none}
+#ctl{flex:1 1 300px}
+#ckt{flex:none;max-width:100%}
+svg .halo{paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round}
+.ov{border-top:1px solid;padding-top:1px}
+#q{display:flex;flex-wrap:wrap;gap:4px 28px}
+.note{font-size:14px;color:var(--mute)}
+.key{display:inline-block;width:20px;height:0;border-top:3px solid var(--c);margin-right:6px;vertical-align:middle}
+table{border-collapse:collapse;width:100%;margin-top:8px;font-variant-numeric:tabular-nums}
+th,td{padding:5px 8px;text-align:right;border-top:1px solid var(--grid)}
+thead th{font-size:13px;font-weight:600;color:var(--mute);border:0}
+th:first-child{text-align:left;white-space:nowrap}
+tr.sum td,tr.sum th{font-weight:700}
+p{margin:8px 0 0}
+sub{line-height:0}
+@media(max-width:560px){.def{display:none}td{white-space:nowrap}th,td{padding:5px 3px;font-size:13px}}
+@media(min-width:680px){#lead{min-height:23px}}
+</style>
+</head>
+<body>
+<main>
+<h1>Series RLC resonance</h1>
+<div id="plots">
+  <div><h2>Phasor diagram</h2><svg id="phasor" role="img" aria-label="Phasor diagram of the source, resistor, inductor and capacitor voltages"></svg></div>
+  <div><h2>Frequency response (drag to change f)</h2><svg id="freq" role="img" aria-label="Gain and phase of the resistor voltage against frequency"></svg></div>
+</div>
+<div class="row bar">
+  <button id="play" type="button">Sweep</button>
+  <button id="res" type="button">Go to f<sub>0</sub></button>
+  <label class="grow"><span>f</span><input id="fr" type="range" step="0.01" aria-label="Frequency slider in kilohertz"><input id="fn" type="number" step="0.1" aria-label="Frequency in kilohertz"><span>kHz</span></label>
+  <label><input id="zoom" type="checkbox"><span>Zoom to f<sub>0</sub></span></label>
+  <label><input id="db" type="checkbox">Gain in dB</label>
+</div>
+<div class="row" style="gap:8px 32px;align-items:flex-start">
+  <svg id="ckt" width="300" height="150" viewBox="-10 0 310 150" role="img" aria-label="Source in series with an inductor, a capacitor and a resistor. The output is the resistor voltage."></svg>
+  <div id="ctl"></div>
+</div>
+<table>
+<thead><tr><th scope="col">Element</th><th scope="col">Impedance (Ω)</th><th scope="col" class="def">Impedance, polar (Ω)</th><th scope="col">Voltage phasor (V)</th></tr></thead>
+<tbody id="tb"></tbody>
+</table>
+<p id="lead"></p>
+<p id="q"></p>
+<p class="note">Ideal components. A real inductor also has winding resistance, so a measured peak is lower and wider.</p>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i), D=Math.PI/180, VS=1, PK=2*Math.PI;   // source: 1 V peak at 0 degrees
+const COL={s:'var(--ink)',R:'var(--c1)',L:'var(--c2)',C:'var(--c3)'};
+const LIM={R:[100,2000,10,'Ω'],L:[5,20,0.1,'mH'],C:[500,2000,10,'pF']};    // min, max, step, unit
+const LAB={R:100,L:10,C:1000}, FULL=[10,110];                              // Lab 8 parts; frequency axis in kHz
+const start=()=>({R:1000,L:10,C:1000});
+let p=start(), f=40, playing=false, last=0, drag=false, geo={};
+const sub=(a,b)=>`${a}<sub>${b}</sub>`, clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+const num=(x,d)=>{const s=Math.abs(x).toFixed(d);return (x<0&&+s?'−':'')+s};
+const ohm=x=>num(x,Math.abs(x)<999.5&&Math.abs(x-Math.round(x))>1e-6?1:0);
+// ---- circuit math. f in kHz, L in mH, C in pF
+const XL=f=>PK*f*p.L, XC=f=>1e9/(PK*f*p.C);
+function at(f){
+  const xl=XL(f),xc=XC(f),x=xl-xc,z=Math.hypot(p.R,x),th=Math.atan2(x,p.R)/D,i=VS/z;
+  return{xl,xc,x,z,th,i,g:p.R/z,V:{s:{m:VS,t:0},R:{m:i*p.R,t:-th},L:{m:i*xl,t:90-th},C:{m:i*xc,t:-90-th}}};
+}
+function peak(){
+  const f0=1e3/(PK*Math.sqrt(p.L*p.C/1e3)), q=Math.sqrt(p.L*1e9/p.C)/p.R, df=f0/q, m=Math.sqrt(f0*f0+df*df/4);
+  return{f0,q,df,lo:m-df/2,hi:m+df/2};
+}
+const view=()=>{if(!$('zoom').checked)return FULL;const c=Math.round(peak().f0);return[c-10,c+10]};
+// ---- controls
+const NAME={R:'Resistance',L:'Inductance',C:'Capacitance'};
+$('ctl').innerHTML=Object.keys(LIM).map(k=>{const[a,b,s,u]=LIM[k];return`<div class="sl" style="--c:${COL[k]}"><span><span class="key"></span>${k}</span><input id="r${k}" type="range" min="${a}" max="${b}" step="${s}" aria-label="${NAME[k]} slider"><input id="n${k}" type="number" min="${a}" max="${b}" step="${s}" aria-label="${NAME[k]} in ${u}"><span>${u}</span></div>`}).join('')+
+'<div class="row" style="margin-top:8px"><button id="lab" type="button">Lab 8 values</button><button id="reset" type="button">Reset</button></div>';
+function sync(){
+  const[a,b]=view();f=clamp(f,a,b);
+  for(const k in LIM)for(const t of 'rn'){const e=$(t+k);if(t==='r'||e!==document.activeElement)e.value=p[k]}
+  $('fr').min=a;$('fr').max=b;$('fr').value=f;$('fn').min=a;$('fn').max=b;
+  if($('fn')!==document.activeElement)$('fn').value=+f.toFixed(2);
+}
+const upd=()=>{sync();draw()};
+for(const k in LIM)for(const t of 'rn'){const e=$(t+k);
+  e.addEventListener('input',()=>{const v=parseFloat(e.value);if(isFinite(v)){p[k]=clamp(v,LIM[k][0],LIM[k][1]);upd()}});
+  if(t==='n')e.addEventListener('blur',()=>setTimeout(sync));}
+$('fr').oninput=e=>{stop();setF(+e.target.value,0.006)};
+$('fn').oninput=e=>{const v=parseFloat(e.target.value);if(isFinite(v)){stop();setF(v,0.006)}};
+$('fn').addEventListener('blur',()=>setTimeout(sync));
+$('res').onclick=()=>{stop();f=peak().f0;upd()};
+$('zoom').onchange=upd;$('db').onchange=draw;
+$('lab').onclick=()=>{stop();p={...LAB};upd()};
+$('reset').onclick=()=>{stop();p=start();f=40;$('zoom').checked=$('db').checked=false;upd()};
+$('play').onclick=()=>{if(playing)return stop();const[a,b]=view();if(f>=b-1e-6)f=a;playing=true;last=0;$('play').textContent='Pause';requestAnimationFrame(tick)};
+function setF(v,snap){const f0=peak().f0;f=Math.abs(v-f0)<=snap?f0:v;upd()}
+function stop(){playing=false;$('play').textContent='Sweep'}
+function tick(t){if(!playing)return;const[a,b]=view();if(last)f+=Math.min(100,t-last)*(b-a)/12000;last=t;if(f>=b){f=b;stop()}upd();if(playing)requestAnimationFrame(tick)}  // 12 s across the axis
+// ---- drawing
+const line=(x1,y1,x2,y2,c,w=1,o='')=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="${w}" ${o}/>`;
+const txt=(x,y,s,a='middle',o='')=>`<text x="${x}" y="${y}" text-anchor="${a}" ${o}>${s}</text>`;
+const sb=(l,s)=>`${l}<tspan dy="4" font-size="11">${s}</tspan>`;
+const label=(x,y,l,s,a='middle')=>txt(x,y,sb(l,s),a,'class="name"');
+function arrow(x0,y0,x1,y1,c,w,o=''){
+  const L=Math.hypot(x1-x0,y1-y0);if(L<1)return'';
+  const ux=(x1-x0)/L,uy=(y1-y0)/L,h=Math.min(12,L),b=h*0.42,bx=x1-ux*h,by=y1-uy*h;
+  return line(x0,y0,bx,by,c,w,o)+`<path d="M${x1} ${y1}L${bx-uy*b} ${by+ux*b}L${bx+uy*b} ${by-ux*b}Z" fill="${c}"/>`;
+}
+const M=14;
+function draw(){
+  const W=$('plots').clientWidth, wide=W>=600, a=at(f), pk=peak(), [lo,hi]=view(), db=$('db').checked;
+  const HP=wide?Math.min(380,(W-16)*0.42):Math.min(W,340), WT=wide?W-16-HP:W, HT=wide?HP:330;
+  // ---- phasor diagram. Scale is at most 5 V until a phasor needs more; ring labels show it.
+  const top=Math.max(a.V.L.m,a.V.C.m,VS), peakV=pk.q*1.06+0.1;
+  const base=[1.5,2,3,4,5].find(k=>k>=peakV)||5, scale=[base,5,10,20,40,80].find(k=>k>=top&&k>=base);
+  const step=scale===1.5?0.5:scale===3?1:scale===5?1:scale/(scale===4?4:2);
+  const c=HP/2, r=(c-M-10)/scale;
+  let s='';
+  for(let k=step;k<=scale+1e-6;k+=step)s+=`<circle cx="${c}" cy="${c}" r="${k*r}" fill="none" stroke="var(--grid)"/>`;
+  s+=line(M,c,HP-M,c,'var(--axis)')+line(c,M,c,HP-M,'var(--axis)')+txt(HP-2,c-6,'Re','end')+txt(c+6,M,'Im','start');
+  for(let k=step;k<=scale+1e-6;k+=step)if(k*r>34&&(scale!==5||k%2))s+=txt(c-k*r*0.7071,c+k*r*0.7071+4,+k.toFixed(1)+' V','middle','class="halo"');
+  const T={};for(const k in a.V){const q=a.V[k],t=q.t*D;T[k]={x:c+q.m*r*Math.cos(t),y:c-q.m*r*Math.sin(t),a:t}}
+  s+=arrow(c,c,T.s.x,T.s.y,COL.s,5)+line(T.R.x,T.R.y,T.s.x,T.s.y,'var(--mute)',1.5,'stroke-dasharray="5 4"');
+  for(const k of ['L','C','R'])s+=arrow(c,c,T[k].x,T[k].y,COL[k],2.5);
+  const put=[];
+  const near=(z,q)=>{const dx=q.x-c,dy=q.y-c,u=clamp(((z.x-c)*dx+(z.y-5-c)*dy)/(dx*dx+dy*dy||1),0,1);return Math.hypot(z.x-c-u*dx,z.y-5-c-u*dy)<12};  // label touches an arrow
+  for(const k of ['s','L','C','R']){ if(a.V[k].m*r<14)continue;const q=T[k];
+    const at2=o=>({x:clamp(q.x+15*Math.cos(q.a)-o*Math.sin(q.a),14,HP-14),y:clamp(q.y-15*Math.sin(q.a)-o*Math.cos(q.a)+5,14,HP-6)});
+    let b;for(const o of [0,18,-18,30,-30]){b=at2(o);if(!put.some(z=>Math.hypot(z.x-b.x,z.y-b.y)<22)&&!Object.values(T).some(t=>near(b,t)))break}
+    put.push(b);s+=label(b.x,b.y,'V',k);
+  }
+  const P=$('phasor');P.setAttribute('width',HP);P.setAttribute('height',HP);P.innerHTML=s;
+  // ---- frequency response
+  const X0=44,X1=WT-16,x=v=>X0+(X1-X0)*(v-lo)/(hi-lo), G0=32, gap=48, B=HT-22, GH=(B-G0-gap)*0.56, G1=G0+GH, P0=G1+gap, dbMin=-50;
+  geo={X0,X1,lo,hi};
+  const yg=g=>db?G0+GH*clamp(20*Math.log10(g)/dbMin,0,1):G1-GH*g, yp=t=>P0+(B-P0)*(90-t)/180;
+  s='';
+  const b0=x(clamp(pk.lo,lo,hi)),b1=x(clamp(pk.hi,lo,hi));
+  if(b1>b0)s+=`<rect x="${b0}" y="${G0}" width="${b1-b0}" height="${GH}" fill="var(--band)"/>`;
+  for(const g of db?[0,-10,-20,-30,-40,-50]:[1,0.5,0]){const y=db?G0+GH*g/dbMin:yg(g);s+=line(X0,y,X1,y,'var(--grid)')+txt(X0-6,y+4,num(g,g%1?1:0),'end')}
+  for(const t of [90,45,0,-45,-90])s+=line(X0,yp(t),X1,yp(t),t?'var(--grid)':'var(--axis)')+(t%90?'':txt(X0-6,yp(t)+4,num(t,0)+'°','end'));
+  const zoomed=hi-lo<50, fs=zoomed?5:20;
+  for(let v=Math.ceil(lo/fs)*fs;v<=hi;v+=fs){s+=line(x(v),G0,x(v),G1,'var(--grid)')+line(x(v),P0,x(v),B,'var(--grid)')+txt(x(v),B+16,v)}
+  s+=txt(X1+14,B+16,'kHz','end','class="halo"');
+  s+=line(X0,G0,X0,G1,'var(--axis)')+line(X0,G1,X1,G1,'var(--axis)')+line(X0,P0,X0,B,'var(--axis)');
+  s+=txt(4,12,`Gain |${sb('V','R')}<tspan dy="-4"> / </tspan>${sb('V','s')}<tspan dy="-4">|${db?' (dB)':''}</tspan>`,'start')+txt(4,P0-14,`Phase of ${sb('V','R')}<tspan dy="-4"> relative to </tspan>${sb('V','s')}`,'start');
+  const h=Math.SQRT1_2,left=pk.f0>(lo+hi)/2;
+  s+=line(X0,yg(h),X1,yg(h),'var(--mute)',1,'stroke-dasharray="5 4"')+txt(left?X0+6:X1-6,yg(h)+(db?15:-5),db?'−3 dB':'0.707',left?'start':'end','class="halo"');
+  const inV=pk.f0>=lo&&pk.f0<=hi;
+  if(inV)s+=line(x(pk.f0),G0,x(pk.f0),G1,'var(--mute)',1,'stroke-dasharray="2 3"')+line(x(pk.f0),P0,x(pk.f0),B,'var(--mute)',1,'stroke-dasharray="2 3"')+txt(clamp(x(pk.f0),X0+90,X1-8),G0-15,sb('f','0'),'middle','class="name"');
+  const fx=[];for(let i=0;i<=800;i++)fx.push(lo+(hi-lo)*i/800);
+  for(const v of [pk.lo,pk.f0,pk.hi])if(v>lo&&v<hi)fx.push(v);
+  fx.sort((m,n)=>m-n);
+  const path=fn=>'M'+fx.map(v=>x(v).toFixed(1)+' '+fn(at(v)).toFixed(1)).join('L');
+  for(const fn of [q=>yg(q.g),q=>yp(-q.th)])s+=`<path d="${path(fn)}" fill="none" stroke="${COL.R}" stroke-width="2.5" stroke-linejoin="round"/>`;
+  s+=line(x(f),G0,x(f),B,'var(--mute)',1.5);
+  for(const y of [yg(a.g),yp(-a.th)])s+=`<circle cx="${x(f)}" cy="${y}" r="6" fill="${COL.R}" stroke="#fff" stroke-width="2"/>`;
+  const F=$('freq');F.setAttribute('width',WT);F.setAttribute('height',HT);F.innerHTML=s;
+  // ---- readouts
+  const res=Math.abs(f-pk.f0)<1e-6, row=(k,n,z,zp,v)=>`<tr style="--c:${COL[k]}"><th scope="row"><span class="key"></span>${n}</th><td>${z}</td><td class="def">${zp}</td><td>${sub('V',k)} = ${num(v.m,v.m<0.9995?3:2)} ∠ ${num(v.t,1)}°</td></tr>`;
+  $('tb').innerHTML=row('R','Resistor',ohm(p.R),`${ohm(p.R)} ∠ 0°`,a.V.R)
+    +row('L','Inductor','j'+ohm(a.xl),`${ohm(a.xl)} ∠ 90°`,a.V.L)
+    +row('C','Capacitor','−j'+ohm(a.xc),`${ohm(a.xc)} ∠ −90°`,a.V.C)
+    +row('s','Total',`${ohm(p.R)} ${a.x<-0.05?'−':'+'} j${ohm(Math.abs(a.x))}`,`${ohm(a.z)} ∠ ${num(a.th,1)}°`,a.V.s).replace('<tr','<tr class="sum"');
+  const xl=sub('X','L'),xc=sub('X','C'),I=`<b>I</b> = ${num(a.i*1e3,3)} ∠ ${num(-a.th,1)}° mA`, vs=sub('V','s');
+  $('lead').innerHTML=res?`<b>At resonance:</b> ${xl} = ${xc}, so they cancel and <b>Z</b> = R. ${I}, in phase with ${vs}.`
+    :`<b>${f<pk.f0?'Below':'Above'} resonance:</b> ${f<pk.f0?`${xc} > ${xl}, so the circuit is capacitive`:`${xl} > ${xc}, so the circuit is inductive`}. ${I}, which ${f<pk.f0?'leads':'lags'} ${vs} by ${Math.abs(a.th).toFixed(1)}°.`;
+  $('q').innerHTML=`<span>${sub('f','0')} = 1/(2π√<span class="ov">LC</span>) = <b>${pk.f0.toFixed(2)} kHz</b></span><span>Q = (1/R)√<span class="ov">L/C</span> = <b>${pk.q.toFixed(2)}</b></span><span>Δf = ${sub('f','0')}/Q = <b>${pk.df.toFixed(2)} kHz</b> (${pk.lo.toFixed(2)} to ${pk.hi.toFixed(2)} kHz, shaded)</span>`;
+}
+// ---- circuit sketch
+{
+  const w='stroke="var(--ink)" stroke-width="2" fill="none"', y=36, b=132;
+  let s=`<path d="M40 62V${y}H70M126 ${y}H171M183 ${y}H250V54M250 108V${b}H40V98" ${w}/><circle cx="40" cy="80" r="18" ${w}/><path d="M30 80q5 -10 10 0t10 0" ${w}/>`;
+  s+=`<path d="M70 ${y}${'a7 7 0 0 1 14 0'.repeat(4)}" stroke="${COL.L}" stroke-width="3" fill="none"/>`;
+  s+=`<path d="M171 ${y-13}v26M183 ${y-13}v26" stroke="${COL.C}" stroke-width="3" fill="none"/>`;
+  s+=`<path d="M250 54l8 4.5l-16 9l16 9l-16 9l16 9l-16 9l8 4.5" stroke="${COL.R}" stroke-width="3" fill="none" stroke-linejoin="round"/>`;
+  s+=label(98,20,'L','')+label(177,16,'C','')+label(230,86,'R','')+label(4,85,'V','s')+label(284,86,'V','R');
+  s+=txt(284,62,'+')+txt(284,112,'−')+txt(4,62,'+')+txt(4,108,'−');
+  s+=arrow(204,y,226,y,'var(--ink)',2)+txt(214,y-10,'I','middle','class="name"');
+  $('ckt').innerHTML=s;
+}
+// ---- drag on the frequency plots; sticks to f0 within 3 px
+const F=$('freq');
+const toF=e=>{const b=F.getBoundingClientRect(),k=(geo.hi-geo.lo)/(geo.X1-geo.X0);setF(clamp(geo.lo+(e.clientX-b.left-geo.X0)*k,geo.lo,geo.hi),3*k)};
+F.addEventListener('pointerdown',e=>{drag=true;stop();F.setPointerCapture(e.pointerId);toF(e)});
+F.addEventListener('pointermove',e=>{if(drag)toF(e)});
+for(const n of ['pointerup','pointercancel'])F.addEventListener(n,()=>{drag=false});
+upd();
+let w0=0;new ResizeObserver(()=>{const w=$('plots').clientWidth;if(w!==w0){w0=w;draw()}}).observe($('plots'));
+}
+</script>
+</body>
+</html>
