@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RC step response</title>
+<meta name="claude:search" content="Interactive RC step response for a circuits course. Set the source voltage before and after the step, the resistance and the capacitance, and watch the capacitor charge or discharge. Shows the time constant, 63.2 percent point, initial slope, and resistor voltage.">
+<!-- Self-contained: no outside libraries. Starting values are in the "start" line of the script. -->
+<style>
+:root{color-scheme:light;--ink:#191919;--mute:#5c5c5c;--grid:#e6e6e6;--axis:#8a8a8a;--c1:#257de0;--c2:#c8501a;--cs:#191919;--asu:#003087}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;padding:12px;background:#fff;color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+main{max-width:1060px;margin:auto}
+h1{font-size:20px;margin:0 0 4px;color:var(--asu)}
+h2{font-size:14px;font-weight:600;margin:0;color:var(--mute)}
+#plots{display:flex;gap:16px;flex-wrap:wrap}
+svg{display:block;user-select:none;-webkit-user-select:none}
+svg text{font-size:13px;fill:var(--mute)}
+svg .v{fill:var(--ink)}
+svg .halo{fill:var(--ink);paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round}
+svg .name{font-size:15px;font-weight:600;fill:var(--ink);paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round}
+#time{cursor:ew-resize;touch-action:pan-y}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px}
+.bar{margin:8px 0;padding:8px 0;border-block:1px solid var(--grid)}
+.bar label{display:flex;align-items:center;gap:8px;min-height:36px}
+.grow{flex:1 1 330px}
+input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--c,var(--asu))}
+input[type=number],select{font:inherit;height:36px;border:1px solid #8a8a8a;border-radius:4px;background:#fff;color:var(--ink);padding:0 4px}
+input[type=number]{width:68px;text-align:right}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--asu)}
+button{font:inherit;font-weight:600;height:40px;padding:0 16px;border:1px solid var(--asu);border-radius:4px;background:#fff;color:var(--asu);cursor:pointer}
+#play{background:var(--asu);color:#fff;min-width:88px}
+:focus-visible{outline:3px solid #ffc72c;outline-offset:2px}
+#ctl{display:grid;grid-template-columns:1fr 1fr;gap:4px 32px}
+.eq{display:flex;align-items:center;gap:4px 6px}
+.eq label{flex:1 1 auto}
+.key.dash{border-top-style:dashed;border-top-width:2px}
+.now{background:#f3f6fb}
+.math{font-family:Cambria,Georgia,"Times New Roman",serif;font-size:18px}
+.key{display:inline-block;width:20px;height:0;border-top:3px solid var(--c);margin-right:6px;vertical-align:middle}
+table{border-collapse:collapse;width:100%;margin-top:8px;font-variant-numeric:tabular-nums}
+th,td{padding:5px 8px;text-align:right;border-top:1px solid var(--grid)}
+thead th{font-size:13px;font-weight:600;color:var(--mute);border:0}
+th:first-child{text-align:left;white-space:nowrap}
+tr.sum td,tr.sum th{font-weight:700}
+p{margin:8px 0 0}
+sub{line-height:0}
+@media(max-width:600px){#ctl{grid-template-columns:1fr}.key{width:12px;margin-right:3px}.key.dash{width:16px}td{white-space:nowrap}th,td{padding:5px 3px;font-size:13px}.math{font-size:16px}}
+</style>
+</head>
+<body>
+<main>
+<h1>RC step response</h1>
+<div id="plots">
+  <div><h2>Circuit</h2><svg id="ckt" viewBox="0 0 380 300" role="img" aria-label="Series circuit of a step voltage source, a resistor R and a capacitor C"></svg></div>
+  <div><h2>Step at t = 0</h2><svg id="time" role="img" aria-label="Source voltage and capacitor voltage against time"></svg></div>
+</div>
+<div class="row bar">
+  <button id="play" type="button">Play</button>
+  <button id="reset" type="button">Reset</button>
+  <label class="grow"><span style="flex:none;white-space:nowrap">t = <span id="tv" style="display:inline-block;width:9.5em"></span></span><input id="t" type="range" min="-100" max="1000" step="1" aria-label="Time"></label>
+  <label><input id="showr" type="checkbox"><span>v<sub>R</sub></span></label>
+  <label><input id="showtan" type="checkbox">Initial slope</label>
+</div>
+<div id="ctl"></div>
+<div class="row" style="margin-top:8px">
+  <button id="swap" type="button">Swap V<sub>i</sub> and V<sub>f</sub></button>
+  <button id="keep" type="button">Hold this curve</button>
+  <span id="held" style="font-size:14px;color:var(--mute)"></span>
+</div>
+<p class="math" id="eq"></p>
+<table>
+<thead><tr><th scope="col">Signal</th><th scope="col">t = 0<sup>−</sup></th><th scope="col">t = 0<sup>+</sup></th><th scope="col">t = τ</th><th scope="col">t → ∞</th><th scope="col" class="now">Now</th></tr></thead>
+<tbody id="tb"></tbody>
+</table>
+<p id="say"></p>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i), CC='var(--c1)', CR='var(--c2)', CS='var(--cs)';
+// Starting values: source before and after the step (V), R (kilohms), C (microfarads)
+const start=()=>({vi:0,vf:10,r:10,c:10});
+let q=start(), T=0, u=-0.1, playing=false, last=0, hold=false, held=null;   // T: length of the time axis (s), u = t/T
+const E24=[1,1.1,1.2,1.3,1.5,1.6,1.8,2,2.2,2.4,2.7,3,3.3,3.6,3.9,4.3,4.7,5.1,5.6,6.2,6.8,7.5,8.2,9.1];
+const list=(lo,hi)=>{const a=[];for(let d=Math.log10(lo);d<Math.log10(hi)-1e-9;d++)for(const e of E24)a.push(+(e*10**d).toPrecision(2));return a.concat(hi)};
+const F={
+  vi:{n:'Source before the step',s:'V<sub>i</sub>',un:'V',lo:0,hi:20,st:0.5},
+  vf:{n:'Source after the step',s:'V<sub>f</sub>',un:'V',lo:0,hi:20,st:0.5},
+  r:{n:'Resistance',s:'R',un:'kΩ',lo:0.1,hi:100,l:list(0.1,100)},
+  c:{n:'Capacitance',s:'C',un:'µF',lo:0.01,hi:100,l:list(0.01,100)}};
+const near=(l,v)=>l.reduce((b,x,i)=>Math.abs(Math.log(x/v))<Math.abs(Math.log(l[b]/v))?i:b,0);
+const tau=p=>p.r*p.c*1e-3;                                      // s
+const vC=(p,t)=>t<0?p.vi:p.vf+(p.vi-p.vf)*Math.exp(-t/tau(p));
+const vS=(p,t)=>t<0?p.vi:p.vf;
+const vR=(p,t)=>vS(p,t)-vC(p,t);
+const num=(x,d=2)=>{const s=Math.abs(x).toFixed(d);return(x<0&&+s?'−':'')+s};
+const sig3=x=>String(+x.toPrecision(3)).replace('-','−');
+const time=s=>{const a=Math.abs(s);return a<1e-12?'0 s':a<9.995e-4?sig3(s*1e6)+' µs':a<0.9995?sig3(s*1e3)+' ms':sig3(s)+' s'};
+const S=x=>`<sub>${x}</sub>`;
+// ---- controls
+$('ctl').innerHTML=Object.entries(F).map(([k,f])=>`<div><div class="eq"><label for="n_${k}">${f.n}, ${f.s}</label><input id="n_${k}" type="number" min="${f.lo}" max="${f.hi}" step="${f.l?'any':f.st}"><span style="width:1.6em">${f.un}</span></div>
+<input id="s_${k}" type="range" min="${f.l?0:f.lo}" max="${f.l?f.l.length-1:f.hi}" step="${f.l?1:f.st}" aria-label="${f.n} slider"></div>`).join('');
+function sync(){
+  for(const k in F){const f=F[k],n=$('n_'+k),s=$('s_'+k);if(n!==document.activeElement)n.value=q[k];s.value=f.l?near(f.l,q[k]):q[k];s.setAttribute('aria-valuetext',q[k]+' '+f.un)}
+}
+for(const k in F){const f=F[k],n=$('n_'+k),s=$('s_'+k);
+  n.addEventListener('input',()=>{const v=parseFloat(n.value);if(!isFinite(v))return;q[k]=Math.min(f.hi,Math.max(f.lo,v));sync();draw()});
+  n.addEventListener('blur',()=>setTimeout(sync));
+  // The axes stay put while a slider moves, so the curve is seen to change, and refit on release
+  s.addEventListener('input',()=>{hold=true;q[k]=f.l?f.l[+s.value]:+s.value;sync();draw()});
+  s.addEventListener('change',()=>{hold=false;draw()});
+}
+$('showr').onchange=$('showtan').onchange=draw;
+$('t').oninput=e=>{stop();u=e.target.value/1000;draw()};
+$('reset').onclick=()=>{stop();q=start();T=0;u=-0.1;held=null;$('showr').checked=$('showtan').checked=false;sync();draw()};
+$('swap').onclick=()=>{stop();[q.vi,q.vf]=[q.vf,q.vi];u=-0.1;sync();draw()};
+$('keep').onclick=()=>{held=held?null:{...q};draw()};
+$('play').onclick=()=>{if(playing)return stop();if(u>=1)u=-0.1;playing=true;last=0;$('play').textContent='Pause';requestAnimationFrame(tick)};
+function stop(){playing=false;$('play').textContent='Play'}
+function tick(n){if(!playing)return;if(last)u=Math.min(1,u+Math.min(100,n-last)/8000);last=n;if(u>=1)stop();draw();requestAnimationFrame(tick)}  // 8 s across the axis
+// ---- drawing
+const line=(x1,y1,x2,y2,c,w=1,o='')=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="${w}" ${o}/>`;
+const txt=(x,y,s,a='middle',o='')=>`<text x="${x}" y="${y}" text-anchor="${a}" ${o}>${s}</text>`;
+const sub=(l,i)=>`${l}<tspan dy="4" font-size="11">${i}</tspan>`;
+const name=(x,y,l,i)=>txt(x,y,i?sub(l,i):l,'middle','class="name"');
+function arrow(x0,x1,y,c){
+  const L=Math.abs(x1-x0);if(L<4)return'';
+  const d=Math.sign(x1-x0),h=Math.min(12,L),b=x1-d*h;
+  return line(x0,y,b,y,c,2.5)+`<path d="M${x1} ${y}L${b} ${y-h*.42}L${b} ${y+h*.42}Z" fill="${c}"/>`;
+}
+const iUnit=()=>Math.abs(q.vf-q.vi)/q.r<0.9995?['µA',1000]:['mA',1];   // V over kilohms is mA
+function circuit(t){
+  const W='var(--ink)',vc=vC(q,t),vr=vR(q,t),d=Math.abs(q.vf-q.vi),[iu,ik]=iUnit(),val=(x,y,s,a='middle')=>txt(x,y,s,a,'class="v"');
+  let s=`<path d="M55 138V75H180l5 -10l10 20l10 -20l10 20l10 -20l10 20l5 -10H290V152M290 168V250H55V182" fill="none" stroke="${W}" stroke-width="2" stroke-linejoin="round"/>`
+    +`<circle cx="55" cy="160" r="22" fill="#fff" stroke="${W}" stroke-width="2"/>`+txt(55,156,'+','middle','class="name"')+txt(55,174,'−','middle','class="name"')
+    +line(258,152,322,152,W,3)+line(258,168,322,168,W,3)
+    +name(98,158,'v','s')+val(86,178,num(vS(q,t),1)+' V','start')
+    +name(210,34,'R')+val(210,52,q.r+' kΩ')
+    +name(238,158,'C')+val(250,178,q.c+' µF','end')
+    +txt(180,106,'+')+name(210,108,'v','R')+txt(240,106,'−')+val(210,128,num(vr)+' V')
+    +txt(351,140,'+')+name(351,160,'v','C')+txt(351,204,'−')+val(351,182,num(vc)+' V');
+  // charge on the plates, and the current with an arrow in proportion to its size
+  const n=2*Math.round(4*vc/Math.max(q.vi,q.vf,1e-9));
+  for(let k=0;k<n;k++){const x=290+(k-(n-1)/2)*8;s+=line(x-2.5,145,x+2.5,145,CC,1.8)+line(x,142.5,x,147.5,CC,1.8)+line(x-2.5,175,x+2.5,175,CC,1.8)}
+  const L=d?80*vr/d:0;if(L)s+=arrow(L>0?70:150,L>0?70+L:150+L,60,CR);
+  s+=name(110,30,'i')+val(110,48,num(vr/q.r*ik)+' '+iu);
+  $('ckt').innerHTML=s;
+}
+function fit(){
+  const k=tau(q);if(T&&(hold||(5*k<=T*(1+1e-9)&&T<=25*k)))return;
+  const old=T,b=10**Math.floor(Math.log10(7*k));T=[1,2,4,5,8,10,20].map(m=>m*b).find(m=>m>=7*k*(1-1e-9));
+  if(old&&u>0)u=Math.min(1,u*old/T);
+}
+let geo={},top=0,bot=0,step=1;
+function draw(){
+  fit();
+  const W=$('plots').clientWidth,wide=W>=600,HP=wide?Math.min(380,(W-16)*0.42):Math.min(W,340),HC=HP*300/380;
+  const WT=wide?W-16-HP:W,HT=wide?Math.max(HC,300):260,k=tau(q),t=u*T,sr=$('showr').checked,st=$('showtan').checked,dv=q.vf-q.vi;
+  $('ckt').setAttribute('width',HP);$('ckt').setAttribute('height',HC);circuit(t);
+  // voltage axis
+  const hi=Math.max(q.vi,q.vf,held?Math.max(held.vi,held.vf):0,1),lo=sr?Math.min(0,dv):0;
+  if(!hold||hi>top||lo<bot){step=[0.2,0.5,1,2,5,10].find(m=>(hi-lo)/m<=6);top=Math.ceil(hi/step-1e-9)*step;bot=Math.floor(lo/step+1e-9)*step}
+  const X0=44,X1=WT-26,Y1=26,Y2=HT-24,x=s=>X0+(X1-X0)*(s/T+0.1)/1.1,y=v=>Y2-(Y2-Y1)*(v-bot)/(top-bot);
+  geo={X0,X1,k};
+  let s='';
+  for(let j=Math.round(bot/step);j<=Math.round(top/step);j++){const v=j*step;s+=line(X0,y(v),X1,y(v),j?'var(--grid)':'var(--axis)')+txt(X0-6,y(v)+4,sig3(v),'end')}
+  const [un,m]=T<1.5e-3?['µs',1e6]:T<1.5?['ms',1e3]:['s',1],lead=+(T/10**Math.floor(Math.log10(T)+1e-9)).toFixed(0),nd=lead===1||lead===5?5:4;
+  for(let j=0;j<=nd;j++){const a=x(j*T/nd);s+=line(a,Y1,a,Y2,j?'var(--grid)':'var(--axis)')+(WT<450&&j===nd-1?'':txt(a,Y2+17,sig3(j*T/nd*m),j===nd?'end':'middle'))}
+  s+=txt(x((nd-(WT<450?1:1.5))*T/nd),Y2+17,`t (${un})`)+txt(4,Y1-10,'v (V)','start');
+  // time constant marks
+  for(const j of [1,5])if(j*k<=T)s+=line(x(j*k),Y1,x(j*k),Y2,'var(--mute)',1,'stroke-dasharray="2 4"')+txt(x(j*k),Y1-10,j>1?j+'τ':'τ','middle','class="v"');
+  const path=(f,p)=>{let d='';const g=Array.from({length:301},(_,j)=>j*T/300).concat(Array.from({length:60},(_,j)=>j*tau(p)/10)).filter(a=>a<=T).sort((a,b)=>a-b);
+    d=`M${x(-T/10)} ${y(f(p,-1))}L${x(0)} ${y(f(p,-1))}`;for(const a of g)d+=`L${x(a).toFixed(1)} ${y(f(p,a)).toFixed(1)}`;return d};
+  const curve=(f,p,c,w,o='')=>`<path d="${path(f,p)}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linejoin="round" ${o}/>`;
+  if(held)s+=curve(vC,held,'#a3a3a3',2.5);
+  if(sr)s+=curve(vR,q,CR,2);
+  s+=curve(vC,q,CC,3)+curve(vS,q,CS,1.75,'stroke-dasharray="7 5"');
+  if(st&&dv){const e=Math.min(k,T);s+=line(x(0),y(q.vi),x(e),y(q.vi+dv*e/k),'#6b3fa0',2)}
+  if(dv&&k<=T){const v=vC(q,k),right=x(k)<X0+(X1-X0)*0.4;
+    s+=line(x(0),y(v),x(k),y(v),'var(--mute)',1,'stroke-dasharray="2 4"')+`<circle cx="${x(k)}" cy="${y(v)}" r="4" fill="#fff" stroke="${CC}" stroke-width="2"/>`
+      +txt(x(k)+(right?10:-10),y(v)+(dv>0===right?18:-10),`${num(v)} V, 63.2% of the change`,right?'start':'end','class="halo"')}
+  // names at the right-hand end
+  const ends=[['s',vS],['C',vC]].concat(sr?[['R',vR]]:[]).map(([i,f])=>({i,y:y(f(q,T))+4})).sort((a,b)=>a.y-b.y);
+  for(let j=1;j<ends.length;j++)ends[j].y=Math.max(ends[j].y,ends[j-1].y+17);
+  const over=ends[ends.length-1].y-(Y2+4);if(over>0)for(let j=ends.length-1,b=Y2+4;j>=0;j--,b-=17)ends[j].y=Math.min(ends[j].y,b);
+  for(const e of ends)s+=name(X1+13,e.y,'v',e.i);
+  s+=line(x(t),Y1,x(t),Y2,'var(--mute)',1.5);
+  for(const [f,c] of [[vS,CS],[vR,CR],[vC,CC]])if(f!==vR||sr)s+=`<circle cx="${x(t)}" cy="${y(f(q,t))}" r="5" fill="${c}" stroke="#fff" stroke-width="2"/>`;
+  $('time').setAttribute('width',WT);$('time').setAttribute('height',HT);$('time').innerHTML=s;
+  // readouts
+  const rel=t<0?'before the step':num(t/k)+'τ';
+  $('t').value=Math.round(u*1000);$('t').setAttribute('aria-valuetext',time(t)+', '+rel);$('tv').textContent=t<0?rel:`${time(t)} (${rel})`;
+  const [iu,ik]=iUnit(),row=(key,n,f)=>`<tr><th scope="row">${key}${n}</th>${[-1,0,k,1e9,t].map((a,j)=>`<td${j===4?' class="now"':''}>${num(f(a))}</td>`).join('')}</tr>`;
+  const key=(c,o='')=>`<span class="key${o}" style="--c:${c}"></span>`;
+  $('tb').innerHTML=row(key(CS,' dash'),`v${S('s')} (V)`,a=>vS(q,a))+row(key(CC),`v${S('C')} (V)`,a=>vC(q,a))+row(key(CR),`v${S('R')} (V)`,a=>vR(q,a))+row(key('transparent'),`i (${iu})`,a=>vR(q,a)/q.r*ik);
+  const E=`e<sup>−t/${time(k).replace(' ','&nbsp;')}</sup>`,A=sig3(q.vf),B=sig3(Math.abs(dv));
+  $('eq').innerHTML=`<span style="white-space:nowrap">τ = RC = (${q.r} kΩ)(${q.c} µF) = ${time(k)}</span> &emsp; <span style="white-space:nowrap">v${S('C')}(t) = V${S('f')} + (V${S('i')} − V${S('f')})e<sup>−t/τ</sup></span> <span style="white-space:nowrap">= ${!dv?A:q.vf?`${A} ${dv>0?'−':'+'} ${B}${E}`:B+E} V for t &gt; 0</span>`;
+  const slope=st&&dv?` The initial slope line reaches V${S('f')} at t = τ.`:'';
+  $('say').innerHTML=!dv?`V${S('i')} and V${S('f')} are equal, so nothing changes at t = 0.`:t<0?`Before the step, the circuit is in DC steady state. The capacitor acts as an open circuit, so i = 0 and v${S('C')} = V${S('i')}.`+slope
+    :`At t = ${time(t)}, v${S('C')} has completed ${num(100*(1-Math.exp(-t/k)),1)}% of its change from ${sig3(q.vi)} V to ${sig3(q.vf)} V. The capacitor is ${dv>0?'charging':'discharging'}${t>=5*k*(1-1e-9)?' and is within 1% of its final value.':'.'}`+slope;
+  $('keep').textContent=held?'Clear held curve':'Hold this curve';
+  $('held').innerHTML=held?`<span class="key" style="--c:#a3a3a3"></span>Held v${S('C')}: R = ${held.r} kΩ, C = ${held.c} µF, τ = ${time(tau(held))}`:'Hold a curve to compare it with new values.';
+}
+// ---- drag along the plot to move the time cursor. It snaps to 0, τ, 2τ, ...
+let scrub=false;const P=$('time');
+const toT=e=>{const b=P.getBoundingClientRect(),px=T*1.1/(geo.X1-geo.X0);let t=(e.clientX-b.left-geo.X0)*px-T/10;
+  const j=Math.max(0,Math.round(t/geo.k))*geo.k;if(Math.abs(t-j)<4*px&&geo.k>12*px)t=j;u=Math.min(1,Math.max(-0.1,t/T));draw()};
+P.addEventListener('pointerdown',e=>{scrub=true;stop();P.setPointerCapture(e.pointerId);toT(e)});
+P.addEventListener('pointermove',e=>{if(scrub)toT(e)});
+for(const n of ['pointerup','pointercancel'])P.addEventListener(n,()=>{scrub=false});
+sync();draw();
+let w0=0;const ro=new ResizeObserver(()=>{const w=$('plots').clientWidth;if(w!==w0){w0=w;draw()}});ro.observe($('plots'));
+}
+</script>
+</body>
+</html>
